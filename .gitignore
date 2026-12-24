@@ -1,0 +1,13 @@
+# Estado temporário do servidor local
+.server.state.json
+
+# Backups pessoais de dados financeiros (evita subir dados sensíveis)
+*.db
+*.sqlite
+*.sqlite3
+*.csv
+
+# Arquivos do sistema operacional
+Thumbs.db
+Desktop.ini
+.DS_Store
