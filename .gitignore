@@ -1,5 +1,6 @@
-# Estado temporário do servidor local
+# Estado temporário do servidor local e banco salvo em disco
 .server.state.json
+data/
 
 # Backups pessoais de dados financeiros (evita subir dados sensíveis)
 *.db

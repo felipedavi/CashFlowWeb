@@ -8,6 +8,9 @@ param(
 $ErrorActionPreference = "Stop"
 $root = [System.IO.Path]::GetFullPath($PSScriptRoot)
 $stateFile = Join-Path $root ".server.state.json"
+$dataDir = Join-Path $root "data"
+$dbFile = Join-Path $dataDir "cashflow.db"
+$metaFile = Join-Path $dataDir "meta.json"
 
 function Get-ServerState {
     if (-not (Test-Path -LiteralPath $stateFile)) { return $null }
@@ -19,40 +22,97 @@ function Get-ServerState {
     }
 }
 
-function Test-ServerOnline {
-    param([string]$Url)
-    if ([string]::IsNullOrWhiteSpace($Url)) { return $false }
+function Test-LocalPortOpen {
+    param([int]$TestPort)
+    $client = New-Object System.Net.Sockets.TcpClient
     try {
-        $healthUrl = $Url.TrimEnd('/') + "/api/health"
-        $resp = Invoke-WebRequest -Uri $healthUrl -UseBasicParsing -TimeoutSec 2
-        return ($resp.StatusCode -eq 200)
+        $iar = $client.BeginConnect("127.0.0.1", $TestPort, $null, $null)
+        $connected = $iar.AsyncWaitHandle.WaitOne(120, $false)
+        if ($connected -and $client.Connected) {
+            $client.EndConnect($iar)
+            return $true
+        }
+        return $false
     } catch {
         return $false
+    } finally {
+        try { $client.Close() } catch {}
     }
 }
 
-function Stop-RunningServer {
+function Get-HealthInfo {
+    param([string]$Url)
+    if ([string]::IsNullOrWhiteSpace($Url)) { return $null }
+    try {
+        $uri = [System.Uri]$Url
+        if (-not (Test-LocalPortOpen -TestPort $uri.Port)) { return $null }
+        $healthUrl = $Url.TrimEnd('/') + "/api/health"
+        $resp = Invoke-WebRequest -Uri $healthUrl -UseBasicParsing -TimeoutSec 2
+        if ($resp.StatusCode -eq 200) {
+            return ($resp.Content | ConvertFrom-Json)
+        }
+    } catch {}
+    return $null
+}
+
+function Find-RunningServerUrl {
+    param([int]$PreferredPort = 8765)
+
+    # 1. Testa sempre a porta principal primeiro (mesmo se .server.state.json estiver ausente)
+    $primaryUrl = "http://127.0.0.1:$PreferredPort/"
+    if (Get-HealthInfo -Url $primaryUrl) {
+        return $primaryUrl
+    }
+
+    # 2. Testa a URL registrada no arquivo de estado
     $state = Get-ServerState
+    if ($state -and $state.url -and (Get-HealthInfo -Url $state.url)) {
+        return $state.url
+    }
+
+    # 3. Procura em portas alternativas proximas caso exista instancia ativa
+    for ($p = $PreferredPort + 1; $p -lt ($PreferredPort + 10); $p++) {
+        $tryUrl = "http://127.0.0.1:$p/"
+        if (Get-HealthInfo -Url $tryUrl) {
+            return $tryUrl
+        }
+    }
+
+    return $null
+}
+
+function Stop-RunningServers {
     $stopped = $false
 
-    if ($state -and $state.url) {
-        try {
-            $shutdownUrl = $state.url.TrimEnd('/') + "/api/shutdown"
-            Invoke-WebRequest -Uri $shutdownUrl -Method Post -UseBasicParsing -TimeoutSec 2 | Out-Null
-            Start-Sleep -Milliseconds 300
-            $stopped = $true
-        } catch {}
+    # 1. Tenta desligamento gracioso via /api/shutdown na porta principal e alternativas
+    for ($p = $Port; $p -lt ($Port + 10); $p++) {
+        $tryUrl = "http://127.0.0.1:$p/"
+        if (Get-HealthInfo -Url $tryUrl) {
+            try {
+                Invoke-WebRequest -Uri ($tryUrl + "api/shutdown") -Method Post -UseBasicParsing -TimeoutSec 2 | Out-Null
+                $stopped = $true
+            } catch {}
+        }
     }
 
-    if ($state -and $state.pid) {
-        try {
-            $proc = Get-Process -Id ([int]$state.pid) -ErrorAction SilentlyContinue
-            if ($proc) {
-                Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
-                $stopped = $true
-            }
-        } catch {}
+    if ($stopped) {
+        Start-Sleep -Milliseconds 350
     }
+
+    # 2. Garante encerramento de qualquer processo residual deste server.ps1
+    try {
+        $procs = Get-CimInstance Win32_Process -Filter "Name LIKE 'powershell%'" -ErrorAction SilentlyContinue |
+            Where-Object {
+                $_.ProcessId -ne $PID -and
+                $_.CommandLine -and
+                $_.CommandLine -like "*$PSCommandPath*" -and
+                $_.CommandLine -like "*-Action run*"
+            }
+        foreach ($proc in $procs) {
+            Stop-Process -Id $proc.ProcessId -Force -ErrorAction SilentlyContinue
+            $stopped = $true
+        }
+    } catch {}
 
     if (Test-Path -LiteralPath $stateFile) {
         Remove-Item -LiteralPath $stateFile -Force -ErrorAction SilentlyContinue
@@ -64,9 +124,10 @@ function Stop-RunningServer {
 # ===== Acoes de controle: start / stop / status =====
 
 if ($Action -eq "status") {
-    $state = Get-ServerState
-    if ($state -and (Test-ServerOnline -Url $state.url)) {
-        Write-Host "Servidor CashFlow Web ONLINE em $($state.url) (PID $($state.pid))" -ForegroundColor Green
+    $runningUrl = Find-RunningServerUrl -PreferredPort $Port
+    if ($runningUrl) {
+        $info = Get-HealthInfo -Url $runningUrl
+        Write-Host "Servidor CashFlow Web ONLINE em $runningUrl (PID $($info.pid))" -ForegroundColor Green
         exit 0
     } else {
         Write-Host "Servidor CashFlow Web OFFLINE." -ForegroundColor Yellow
@@ -75,8 +136,7 @@ if ($Action -eq "status") {
 }
 
 if ($Action -eq "stop") {
-    $state = Get-ServerState
-    $wasRunning = Stop-RunningServer
+    $wasRunning = Stop-RunningServers
     if ($wasRunning) {
         Write-Host "Servidor CashFlow Web desligado com sucesso." -ForegroundColor Green
     } else {
@@ -86,11 +146,11 @@ if ($Action -eq "stop") {
 }
 
 if ($Action -eq "start") {
-    $existing = Get-ServerState
-    if ($existing -and (Test-ServerOnline -Url $existing.url)) {
-        Write-Host "Servidor ja esta online em $($existing.url)" -ForegroundColor Green
+    $runningUrl = Find-RunningServerUrl -PreferredPort $Port
+    if ($runningUrl) {
+        Write-Host "Servidor ja esta online em $runningUrl" -ForegroundColor Green
         if (-not $NoBrowser) {
-            Start-Process $existing.url
+            Start-Process $runningUrl
         }
         exit 0
     }
@@ -109,24 +169,25 @@ if ($Action -eq "start") {
     )
     Start-Process -FilePath "powershell.exe" -ArgumentList $argList -WindowStyle Hidden
 
-    $readyState = $null
+    $readyUrl = $null
     for ($i = 0; $i -lt 30; $i++) {
         Start-Sleep -Milliseconds 200
-        $st = Get-ServerState
-        if ($st -and (Test-ServerOnline -Url $st.url)) {
-            $readyState = $st
+        $found = Find-RunningServerUrl -PreferredPort $Port
+        if ($found) {
+            $readyUrl = $found
             break
         }
     }
 
-    if (-not $readyState) {
+    if (-not $readyUrl) {
         Write-Error "Nao foi possivel iniciar o servidor local."
         exit 1
     }
 
-    Write-Host "Servidor CashFlow Web iniciado em $($readyState.url) (PID $($readyState.pid))" -ForegroundColor Green
+    $info = Get-HealthInfo -Url $readyUrl
+    Write-Host "Servidor CashFlow Web iniciado em $readyUrl (PID $($info.pid))" -ForegroundColor Green
     if (-not $NoBrowser) {
-        Start-Process $readyState.url
+        Start-Process $readyUrl
     }
     exit 0
 }
@@ -182,6 +243,7 @@ Write-Host "=========================================================" -Foregrou
 Write-Host "  Fluxo de Caixa do MEI - Cliente Web Local" -ForegroundColor White
 Write-Host "  URL: $url" -ForegroundColor Green
 Write-Host "  PID: $PID" -ForegroundColor Gray
+Write-Host "  Banco em disco: $dbFile" -ForegroundColor Gray
 Write-Host "  Para encerrar: clique em 'Desligar' na tela ou rode Parar CashFlow Web.bat" -ForegroundColor Yellow
 Write-Host "=========================================================" -ForegroundColor Cyan
 Write-Host ""
@@ -201,9 +263,9 @@ try {
         try {
             $rawPath = [System.Uri]::UnescapeDataString($req.Url.AbsolutePath)
 
-            # Endpoints locais de controle do servidor
+            # 1. Health check
             if ($rawPath -eq "/api/health") {
-                $payload = (@{ status = "online"; port = $boundPort; pid = $PID } | ConvertTo-Json -Compress)
+                $payload = (@{ status = "online"; port = $boundPort; pid = $PID; diskPersistence = $true } | ConvertTo-Json -Compress)
                 $bytes = [System.Text.Encoding]::UTF8.GetBytes($payload)
                 $res.StatusCode = 200
                 $res.ContentType = "application/json; charset=utf-8"
@@ -213,6 +275,7 @@ try {
                 continue
             }
 
+            # 2. Shutdown
             if ($rawPath -eq "/api/shutdown" -and $req.HttpMethod -eq "POST") {
                 $payload = '{"status":"stopping"}'
                 $bytes = [System.Text.Encoding]::UTF8.GetBytes($payload)
@@ -224,6 +287,64 @@ try {
                 continue
             }
 
+            # 3. Persistencia do banco SQLite em disco (data/cashflow.db)
+            if ($rawPath -eq "/api/db" -and $req.HttpMethod -eq "GET") {
+                if (Test-Path -LiteralPath $dbFile -PathType Leaf) {
+                    $bytes = [System.IO.File]::ReadAllBytes($dbFile)
+                    $res.StatusCode = 200
+                    $res.ContentType = "application/x-sqlite3"
+                    $res.Headers.Add("Cache-Control", "no-store")
+                    if (Test-Path -LiteralPath $metaFile -PathType Leaf) {
+                        $metaRaw = Get-Content -LiteralPath $metaFile -Raw -Encoding UTF8
+                        $metaB64 = [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes($metaRaw))
+                        $res.Headers.Add("X-CashFlow-Meta", $metaB64)
+                    }
+                    $res.ContentLength64 = $bytes.Length
+                    $res.OutputStream.Write($bytes, 0, $bytes.Length)
+                } else {
+                    $res.StatusCode = 404
+                    $res.Headers.Add("Cache-Control", "no-store")
+                }
+                continue
+            }
+
+            if ($rawPath -eq "/api/db" -and ($req.HttpMethod -eq "PUT" -or $req.HttpMethod -eq "POST")) {
+                if (-not (Test-Path -LiteralPath $dataDir)) {
+                    New-Item -ItemType Directory -Force -Path $dataDir | Out-Null
+                }
+                $ms = New-Object System.IO.MemoryStream
+                $req.InputStream.CopyTo($ms)
+                $bytes = $ms.ToArray()
+                $ms.Dispose()
+
+                if ($bytes.Length -lt 16) {
+                    $res.StatusCode = 400
+                    continue
+                }
+
+                # Escrita atomica via arquivo temporario para evitar corrupcao
+                $tmpDb = Join-Path $dataDir "cashflow.db.tmp"
+                [System.IO.File]::WriteAllBytes($tmpDb, $bytes)
+                Move-Item -LiteralPath $tmpDb -Destination $dbFile -Force
+
+                $metaHeader = $req.Headers["X-CashFlow-Meta"]
+                if (-not [string]::IsNullOrWhiteSpace($metaHeader)) {
+                    try {
+                        $metaJson = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($metaHeader))
+                        [System.IO.File]::WriteAllText($metaFile, $metaJson, (New-Object System.Text.UTF8Encoding($false)))
+                    } catch {}
+                }
+
+                $payload = (@{ status = "saved"; bytes = $bytes.Length } | ConvertTo-Json -Compress)
+                $outBytes = [System.Text.Encoding]::UTF8.GetBytes($payload)
+                $res.StatusCode = 200
+                $res.ContentType = "application/json; charset=utf-8"
+                $res.ContentLength64 = $outBytes.Length
+                $res.OutputStream.Write($outBytes, 0, $outBytes.Length)
+                continue
+            }
+
+            # 4. Arquivos estaticos
             if ($rawPath -eq "/" -or [string]::IsNullOrWhiteSpace($rawPath)) {
                 $rawPath = "/index.html"
             }

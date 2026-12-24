@@ -1,5 +1,5 @@
 // CashFlow Web - Camada SQLite (sql.js WASM) compatível com Room v4/v5/v6 do CashFlowDev
-// Inclui persistência automática em IndexedDB para manter o banco salvo no navegador entre sessões.
+// Persiste automaticamente em disco (data/cashflow.db via servidor local) e também em IndexedDB.
 
 import {
   DEFAULT_BANK_ACCOUNT,
@@ -73,6 +73,58 @@ async function idbSet(key, value) {
   }
 }
 
+function encodeMetaHeader(meta) {
+  try {
+    const json = JSON.stringify(meta);
+    const bytes = new TextEncoder().encode(json);
+    let bin = '';
+    bytes.forEach((b) => { bin += String.fromCharCode(b); });
+    return btoa(bin);
+  } catch {
+    return '';
+  }
+}
+
+function decodeMetaHeader(b64) {
+  if (!b64) return null;
+  try {
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return JSON.parse(new TextDecoder().decode(bytes));
+  } catch {
+    return null;
+  }
+}
+
+async function serverLoadDb() {
+  try {
+    const res = await fetch('/api/db', { cache: 'no-store' });
+    if (!res.ok) return null;
+    const buf = await res.arrayBuffer();
+    if (!buf || buf.byteLength < 16) return null;
+    const meta = decodeMetaHeader(res.headers.get('X-CashFlow-Meta'));
+    return { bytes: new Uint8Array(buf), meta };
+  } catch {
+    return null;
+  }
+}
+
+async function serverSaveDb(bytes, meta) {
+  try {
+    const headers = { 'Content-Type': 'application/octet-stream' };
+    const metaHeader = encodeMetaHeader(meta);
+    if (metaHeader) headers['X-CashFlow-Meta'] = metaHeader;
+    await fetch('/api/db', {
+      method: 'PUT',
+      headers,
+      body: bytes
+    });
+  } catch (err) {
+    console.warn('Falha ao salvar banco em disco no servidor local:', err);
+  }
+}
+
 function rowToTransaction(row) {
   return {
     id: Number(row.transaction_id),
@@ -113,6 +165,24 @@ export class CashFlowDatabase {
       locateFile: (file) => `./vendor/${file}`
     });
 
+    // 1. Tenta carregar primeiro do disco (data/cashflow.db salvo pelo servidor local)
+    const diskData = await serverLoadDb();
+    if (diskData && diskData.bytes.byteLength >= 16) {
+      try {
+        await this.loadFromBytes(diskData.bytes, diskData.meta?.sourceName || 'cashflow.db', {
+          preserveMeta: diskData.meta || null,
+          skipPersist: true
+        });
+        // Mantém cópia sincronizada também no IndexedDB
+        await idbSet(IDB_KEY_DB, diskData.bytes);
+        await idbSet(IDB_KEY_META, this.meta);
+        return;
+      } catch (err) {
+        console.warn('Não foi possível restaurar banco do disco, tentando IndexedDB:', err);
+      }
+    }
+
+    // 2. Fallback / migração automática: restaura do IndexedDB do navegador e sincroniza com o disco
     const savedBytes = await idbGet(IDB_KEY_DB);
     const savedMeta = await idbGet(IDB_KEY_META);
 
@@ -122,6 +192,8 @@ export class CashFlowDatabase {
           preserveMeta: savedMeta,
           skipPersist: true
         });
+        // Migra automaticamente o banco salvo no navegador para data/cashflow.db em disco
+        await serverSaveDb(this.exportBytes(), this.meta);
         return;
       } catch (err) {
         console.warn('Não foi possível restaurar banco do IndexedDB, criando novo:', err);
@@ -246,8 +318,11 @@ export class CashFlowDatabase {
   async persist() {
     this.meta.lastSavedAt = new Date().toISOString();
     const bytes = this.exportBytes();
-    await idbSet(IDB_KEY_DB, bytes);
-    await idbSet(IDB_KEY_META, this.meta);
+    await Promise.all([
+      idbSet(IDB_KEY_DB, bytes),
+      idbSet(IDB_KEY_META, this.meta),
+      serverSaveDb(bytes, this.meta)
+    ]);
   }
 
   // Helpers internos de consulta
