@@ -1,0 +1,633 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Fluxo de Caixa do MEI — Cliente Web Local</title>
+  <link rel="stylesheet" href="./css/styles.css" />
+</head>
+<body>
+  <div class="app-layout">
+    <!-- Sidebar -->
+    <aside class="sidebar">
+      <div class="sidebar-brand">
+        <div class="brand-logo">R$</div>
+        <div class="brand-text">
+          <h1>Fluxo de Caixa do MEI</h1>
+          <span>Cliente Web Local • v3.0.0</span>
+        </div>
+      </div>
+
+      <nav class="sidebar-nav" id="sidebarNav">
+        <button class="nav-item active" data-view="transactions">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="3" y1="10" x2="21" y2="10"/><line x1="8" y1="15" x2="12" y2="15"/></svg>
+          <span>Fluxo Mensal</span>
+        </button>
+        <button class="nav-item" data-view="spreadsheet">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="3" y1="15" x2="21" y2="15"/><line x1="9" y1="3" x2="9" y2="21"/></svg>
+          <span>Planilha Geral (PC)</span>
+        </button>
+        <button class="nav-item" data-view="charts">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21.21 15.89A10 10 0 1 1 8 2.83"/><path d="M22 12A10 10 0 0 0 12 2v10z"/></svg>
+          <span>Gráficos &amp; 50–30–20</span>
+        </button>
+        <button class="nav-item" data-view="sqlite">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg>
+          <span>Banco SQLite &amp; SQL</span>
+        </button>
+        <button class="nav-item" data-view="settings">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          <span>Configurações &amp; Backup</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-db-box">
+        <div class="db-status-label">
+          <span class="db-dot"></span>
+          <span>SQLite Ativo</span>
+        </div>
+        <div class="db-source-name" id="sidebarDbName">Carregando...</div>
+        <div class="db-source-meta" id="sidebarDbMeta">0 transações</div>
+        <div class="sidebar-quick-actions">
+          <button class="btn-sidebar" id="quickOpenDb" title="Abrir arquivo .db do celular">Abrir .db</button>
+          <button class="btn-sidebar" id="quickSaveDb" title="Baixar backup SQLite (.db)">Salvar .db</button>
+          <button class="btn-sidebar" id="quickImportCsv" title="Importar arquivo CSV">Importar CSV</button>
+          <button class="btn-sidebar" id="quickExportCsv" title="Exportar todas em CSV">Exportar CSV</button>
+        </div>
+        <div class="sidebar-server-row" id="sidebarServerRow">
+          <div class="server-status-info">
+            <span class="server-dot online" id="serverStatusDot"></span>
+            <span id="serverStatusLabel">Servidor Local</span>
+          </div>
+          <button class="btn-server-stop" id="btnShutdownServer" title="Desligar servidor local">Desligar</button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Conteúdo Principal -->
+    <div class="main-area">
+      <header class="topbar">
+        <div class="topbar-left">
+          <h2 class="topbar-title" id="topbarTitle">Fluxo Mensal</h2>
+        </div>
+        <div class="topbar-right">
+          <button class="btn btn-secondary" id="topbarOpenDbBtn" title="Ler banco SQLite (.db) do CashFlowDev">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            <span>Abrir .db / CSV</span>
+          </button>
+          <button class="btn btn-primary" id="btnNewTransaction" title="Atalho: tecla N">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            <span>Nova Transação</span>
+          </button>
+        </div>
+      </header>
+
+      <main class="page-content">
+        <!-- ===================== VIEW 1: FLUXO MENSAL ===================== -->
+        <section id="view-transactions" class="view-section">
+          <div class="month-bar">
+            <div class="month-selector">
+              <button class="btn btn-icon" id="btnPrevMonth" title="Mês anterior">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="15 18 9 12 15 6"/></svg>
+              </button>
+              <div class="month-label" id="currentMonthLabel">—</div>
+              <button class="btn btn-icon" id="btnNextMonth" title="Próximo mês">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="9 18 15 12 9 6"/></svg>
+              </button>
+            </div>
+            <div style="display:flex; gap:8px; flex-wrap:wrap;">
+              <button class="btn btn-sm" id="btnGoCurrentMonth">Mês Atual</button>
+              <button class="btn btn-sm btn-secondary" id="btnQuickCharts">Ver Gráficos do Mês</button>
+            </div>
+          </div>
+
+          <div class="kpi-grid">
+            <div class="kpi-card">
+              <div class="kpi-label">Saldo Acumulado</div>
+              <div class="kpi-value" id="kpiBalance">R$ 0,00</div>
+              <div class="kpi-sub" id="kpiPrevBalance">Saldo anterior: R$ 0,00</div>
+            </div>
+            <div class="kpi-card kpi-income">
+              <div class="kpi-label">Receitas</div>
+              <div class="kpi-value text-success" id="kpiIncome">R$ 0,00</div>
+              <div class="kpi-sub" id="kpiIncomeCount">0 lançamentos no mês</div>
+            </div>
+            <div class="kpi-card kpi-expense">
+              <div class="kpi-label">Despesas</div>
+              <div class="kpi-value text-danger" id="kpiExpense">R$ 0,00</div>
+              <div class="kpi-sub" id="kpiExpenseCount">0 lançamentos no mês</div>
+            </div>
+            <div class="kpi-card kpi-net">
+              <div class="kpi-label">Resultado do Mês</div>
+              <div class="kpi-value" id="kpiMonthNet">R$ 0,00</div>
+              <div class="kpi-sub">Receitas − Despesas do mês</div>
+            </div>
+          </div>
+
+          <div class="toolbar-card">
+            <div class="toolbar-row">
+              <div class="search-box">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                <input type="text" id="monthlySearchInput" placeholder="Buscar no mês por descrição, pagador/recebedor ou categoria..." />
+              </div>
+              <div class="toolbar-controls">
+                <select class="select-inline" id="sortDateType" title="Tipo de Data para agrupamento e ordenação">
+                  <option value="PAYMENT_DATE">Data: Vencimento / Recebimento</option>
+                  <option value="ISSUE_DATE">Data: Data de Emissão</option>
+                </select>
+                <select class="select-inline" id="sortOrderSelect" title="Ordenação">
+                  <option value="DATE_DESCENDING">Mais recente primeiro</option>
+                  <option value="DATE_ASCENDING">Mais antiga primeiro</option>
+                  <option value="AMOUNT_DESCENDING">Maior valor primeiro</option>
+                  <option value="AMOUNT_ASCENDING">Menor valor primeiro</option>
+                </select>
+                <button class="btn btn-sm" id="btnToggleFilterPanel">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg>
+                  <span>Filtrar</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="filter-panel hidden" id="monthlyFilterPanel">
+              <div class="filter-section-head">
+                <span class="filter-counter" id="monthlyFilterCounter">0 resultados</span>
+                <button class="btn btn-sm" id="btnClearMonthlyFilters">Limpar Filtros</button>
+              </div>
+              <div>
+                <div class="filter-group-label">Conta / Banco</div>
+                <div class="chips-wrap" id="bankFilterChips"></div>
+              </div>
+              <div>
+                <div class="filter-group-label">Data de Emissão</div>
+                <div class="chips-wrap" id="issueDateFilterChips">
+                  <button class="chip active" data-issue-mode="ALL">Todas</button>
+                  <button class="chip" data-issue-mode="DEFAULT_ONLY">Emissão 01/01/1900</button>
+                  <button class="chip" data-issue-mode="NON_DEFAULT_ONLY">Diferente de 01/01/1900</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div id="monthlyTransactionsList"></div>
+        </section>
+
+        <!-- ===================== VIEW 2: PLANILHA GERAL (PC) ===================== -->
+        <section id="view-spreadsheet" class="view-section hidden">
+          <div class="toolbar-card">
+            <div class="toolbar-row" style="margin-bottom: 10px;">
+              <div class="search-box" style="max-width:none; flex:2;">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                <input type="text" id="sheetSearchInput" placeholder="Filtrar todas as transações por descrição, pagador/recebedor, banco..." />
+              </div>
+              <select class="select-inline" id="sheetTypeFilter">
+                <option value="ALL">Tipo: Todos</option>
+                <option value="INCOME">Somente Receitas</option>
+                <option value="EXPENSE">Somente Despesas</option>
+              </select>
+              <select class="select-inline" id="sheetBankFilter">
+                <option value="ALL">Conta: Todas</option>
+              </select>
+              <select class="select-inline" id="sheetCategoryFilter">
+                <option value="ALL">Categoria: Todas</option>
+                <option value="Necessidades">Necessidades (50%)</option>
+                <option value="Desejos">Desejos (30%)</option>
+                <option value="Investimentos">Investimentos (20%)</option>
+                <option value="NONE">Sem categoria (Receitas)</option>
+              </select>
+            </div>
+            <div class="toolbar-row">
+              <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                <label class="muted" style="font-size:12.5px;">De:</label>
+                <input type="date" class="select-inline" id="sheetDateFrom" />
+                <label class="muted" style="font-size:12.5px;">Até:</label>
+                <input type="date" class="select-inline" id="sheetDateTo" />
+                <button class="btn btn-sm" id="btnClearSheetFilters">Limpar</button>
+              </div>
+              <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                <button class="btn btn-sm btn-danger-outline hidden" id="btnDeleteSelectedRows">Excluir Selecionadas (<span id="selectedRowsCount">0</span>)</button>
+                <button class="btn btn-sm btn-secondary" id="btnExportFilteredCsv">Exportar Filtradas (CSV)</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="table-card">
+            <div class="summary-strip">
+              <div id="sheetResultLabel"><strong>0</strong> transações</div>
+              <div class="summary-strip-metrics">
+                <span>Receitas: <strong class="text-success" id="sheetSumIncome">R$ 0,00</strong></span>
+                <span>Despesas: <strong class="text-danger" id="sheetSumExpense">R$ 0,00</strong></span>
+                <span>Saldo do Filtro: <strong id="sheetSumNet">R$ 0,00</strong></span>
+              </div>
+            </div>
+            <div class="table-scroll">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th style="width:36px;"><input type="checkbox" id="sheetSelectAll" title="Selecionar todas visíveis" /></th>
+                    <th class="sortable" data-sheet-sort="paymentDate">Venc./Receb.</th>
+                    <th class="sortable" data-sheet-sort="issueDate">Emissão</th>
+                    <th class="sortable" data-sheet-sort="description">Descrição</th>
+                    <th class="sortable" data-sheet-sort="payerPayee">Pagador / Recebedor</th>
+                    <th class="sortable" data-sheet-sort="bankAccount">Conta / Banco</th>
+                    <th class="sortable" data-sheet-sort="category">Categoria</th>
+                    <th class="sortable" data-sheet-sort="transactionType">Tipo</th>
+                    <th class="sortable" data-sheet-sort="monetaryValue" style="text-align:right;">Valor</th>
+                    <th style="text-align:right;">Ações</th>
+                  </tr>
+                </thead>
+                <tbody id="sheetTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- ===================== VIEW 3: GRÁFICOS & 50-30-20 ===================== -->
+        <section id="view-charts" class="view-section hidden">
+          <div class="month-bar">
+            <div class="month-selector">
+              <button class="btn btn-icon" id="btnChartsPrevMonth" title="Mês anterior">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="15 18 9 12 15 6"/></svg>
+              </button>
+              <div class="month-label" id="chartsMonthLabel">—</div>
+              <button class="btn btn-icon" id="btnChartsNextMonth" title="Próximo mês">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="9 18 15 12 9 6"/></svg>
+              </button>
+            </div>
+            <button class="btn btn-sm" id="btnChartsCurrentMonth">Mês Atual</button>
+          </div>
+
+          <div class="tabs-bar" id="chartTabs">
+            <button class="tab-btn active" data-tab="progress">Progresso (50–30–20)</button>
+            <button class="tab-btn" data-tab="balance">Balanço Mensal</button>
+            <button class="tab-btn" data-tab="banks">Saldo por Conta</button>
+            <button class="tab-btn" data-tab="projection">Projeção</button>
+            <button class="tab-btn" data-tab="categories">Categorias</button>
+            <button class="tab-btn" data-tab="comparison">Comparativo</button>
+            <button class="tab-btn" data-tab="all">Todos</button>
+          </div>
+
+          <div class="charts-grid" id="chartsGrid">
+            <div class="card" data-chart-section="progress">
+              <h3 class="card-title">Progresso do Orçamento (Regra 50–30–20)</h3>
+              <p class="card-subtitle" id="budgetBasisNote">—</p>
+              <div id="progress503020Container"></div>
+            </div>
+
+            <div class="card" data-chart-section="balance">
+              <h3 class="card-title">Balanço Mensal (Receitas x Despesas)</h3>
+              <p class="card-subtitle">Proporção entre receitas e despesas no mês selecionado</p>
+              <div class="chart-canvas-wrap">
+                <canvas id="chartBalancePie"></canvas>
+                <div id="chartBalanceEmpty" class="chart-empty hidden">Nenhuma transação registrada neste mês.</div>
+              </div>
+            </div>
+
+            <div class="card" data-chart-section="banks">
+              <h3 class="card-title">Saldo por Conta Bancária</h3>
+              <p class="card-subtitle">Saldo acumulado até o fim do mês selecionado</p>
+              <div id="bankAccountsBalancesContainer"></div>
+            </div>
+
+            <div class="card chart-card-wide" data-chart-section="projection">
+              <h3 class="card-title">Projeção de Gastos Futuros (Próximos 6 Meses)</h3>
+              <p class="card-subtitle">Parcelas e compromissos já lançados a partir do próximo mês</p>
+              <div class="projection-summary-banner" id="projectionSummaryText">—</div>
+              <div class="chart-canvas-wrap" style="height:260px;">
+                <canvas id="chartProjectionBar"></canvas>
+                <div id="chartProjectionEmpty" class="chart-empty hidden">Nenhuma parcela futura ativa nos próximos 6 meses.</div>
+              </div>
+              <div class="projection-details-grid" id="projectionDetailsContainer"></div>
+            </div>
+
+            <div class="card" data-chart-section="categories">
+              <h3 class="card-title">Distribuição de Despesas por Categoria</h3>
+              <p class="card-subtitle">Participação de Necessidades, Desejos e Investimentos no mês</p>
+              <div class="chart-canvas-wrap">
+                <canvas id="chartCategoriesPie"></canvas>
+                <div id="chartCategoriesEmpty" class="chart-empty hidden">Nenhuma despesa neste mês.</div>
+              </div>
+            </div>
+
+            <div class="card" data-chart-section="comparison">
+              <h3 class="card-title">Comparativo: Gasto x Limite (50–30–20)</h3>
+              <p class="card-subtitle">Gasto real comparado ao limite ideal de cada categoria</p>
+              <div class="chart-canvas-wrap">
+                <canvas id="chartComparisonBar"></canvas>
+                <div id="chartComparisonEmpty" class="chart-empty hidden">Defina um orçamento ou cadastre receitas para visualizar o comparativo.</div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ===================== VIEW 4: BANCO SQLITE & SQL ===================== -->
+        <section id="view-sqlite" class="view-section hidden">
+          <div class="card" style="margin-bottom:20px;">
+            <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; margin-bottom:14px;">
+              <div>
+                <h3 class="card-title">Diagnóstico do Banco SQLite</h3>
+                <p class="card-subtitle" style="margin-bottom:0;">Leitura nativa via WebAssembly (sql.js) compatível com backups Room v4, v5 e v6 do CashFlowDev</p>
+              </div>
+              <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                <button class="btn btn-secondary btn-sm" id="sqlOpenDbBtn">Abrir Arquivo .db</button>
+                <button class="btn btn-primary btn-sm" id="sqlExportDbBtn">Exportar .db</button>
+              </div>
+            </div>
+            <div class="diag-grid" id="sqliteDiagnosticsGrid"></div>
+            <details>
+              <summary style="cursor:pointer; font-weight:600; font-size:13.5px; color:var(--primary);">Ver estrutura das tabelas (Schema SQLite)</summary>
+              <div id="sqliteTablesList" style="margin-top:12px; display:flex; flex-direction:column; gap:12px;"></div>
+            </details>
+          </div>
+
+          <div class="card">
+            <h3 class="card-title">Inspetor SQL (Consultas de Leitura)</h3>
+            <p class="card-subtitle">Execute consultas <code>SELECT</code> ou <code>PRAGMA</code> diretamente no banco SQLite carregado e exporte o resultado em CSV.</p>
+
+            <div class="chips-wrap" style="margin-bottom:12px;" id="sqlPresetsBar">
+              <button class="chip" data-sql="SELECT transaction_id, payment_date, issue_date, description, payerPayee, bank_account, category, CASE WHEN transaction_type=1 THEN 'Receita' ELSE 'Despesa' END AS tipo, monetary_value FROM transaction_table ORDER BY payment_date DESC LIMIT 200;">Últimas 200 transações</button>
+              <button class="chip" data-sql="SELECT substr(payment_date, 1, 7) AS mes, ROUND(SUM(CASE WHEN transaction_type=1 THEN monetary_value ELSE 0 END), 2) AS receitas, ROUND(SUM(CASE WHEN transaction_type=0 THEN monetary_value ELSE 0 END), 2) AS despesas, ROUND(SUM(CASE WHEN transaction_type=1 THEN monetary_value ELSE -monetary_value END), 2) AS saldo_mes FROM transaction_table GROUP BY mes ORDER BY mes DESC;">Resumo por Mês</button>
+              <button class="chip" data-sql="SELECT bank_account AS conta, COUNT(*) AS qtd, ROUND(SUM(CASE WHEN transaction_type=1 THEN monetary_value ELSE -monetary_value END), 2) AS saldo_total FROM transaction_table GROUP BY bank_account ORDER BY saldo_total DESC;">Saldo por Conta</button>
+              <button class="chip" data-sql="SELECT COALESCE(category, '(Sem categoria)') AS categoria, COUNT(*) AS qtd, ROUND(SUM(monetary_value), 2) AS total FROM transaction_table WHERE transaction_type = 0 GROUP BY category ORDER BY total DESC;">Despesas por Categoria</button>
+              <button class="chip" data-sql="SELECT description, payerPayee, payment_date, installment_current || '/' || installment_total AS parcela, monetary_value, bank_account FROM transaction_table WHERE is_installment = 1 ORDER BY payment_date ASC;">Transações Parceladas</button>
+              <button class="chip" data-sql="SELECT * FROM transaction_table WHERE issue_date LIKE '1900%' ORDER BY payment_date DESC;">Emissão 01/01/1900</button>
+            </div>
+
+            <textarea class="sql-editor" id="sqlQueryInput">SELECT transaction_id, payment_date, description, payerPayee, bank_account, category, CASE WHEN transaction_type=1 THEN 'Receita' ELSE 'Despesa' END AS tipo, monetary_value
+FROM transaction_table
+ORDER BY payment_date DESC
+LIMIT 100;</textarea>
+
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; margin-top:12px; flex-wrap:wrap;">
+              <div style="display:flex; gap:8px;">
+                <button class="btn btn-primary btn-sm" id="btnRunSql">Executar Consulta (Ctrl+Enter)</button>
+                <button class="btn btn-sm hidden" id="btnExportSqlCsv">Exportar Resultado CSV</button>
+              </div>
+              <span class="muted" style="font-size:12.5px;" id="sqlStatusText">Pronto para consulta</span>
+            </div>
+
+            <div class="table-card" style="margin-top:14px;" id="sqlResultWrapper">
+              <div class="table-scroll" style="max-height:420px;">
+                <table class="data-table">
+                  <thead id="sqlResultHead"></thead>
+                  <tbody id="sqlResultBody">
+                    <tr><td class="muted" style="padding:20px; text-align:center;">Clique em "Executar Consulta" ou escolha uma consulta pronta acima.</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ===================== VIEW 5: CONFIGURAÇÕES & BACKUP ===================== -->
+        <section id="view-settings" class="view-section hidden">
+          <div class="two-col-grid">
+            <div class="card">
+              <h3 class="card-title">Planejamento Financeiro</h3>
+              <p class="card-subtitle">Usado como referência nos gráficos da regra 50–30–20</p>
+
+              <div class="form-field" style="margin-bottom:14px;">
+                <label for="inputMonthlyBudget">Orçamento Mensal Total</label>
+                <input type="text" id="inputMonthlyBudget" inputmode="numeric" autocomplete="off" placeholder="R$ 0,00" />
+              </div>
+              <button class="btn btn-primary" id="btnSaveBudget">Salvar Orçamento</button>
+
+              <div class="info-banner">
+                Assim como no app Android, se as receitas do mês forem maiores que o orçamento configurado, o cálculo 50–30–20 usa automaticamente o valor das receitas do mês como base.
+              </div>
+            </div>
+
+            <div class="card">
+              <h3 class="card-title">Backup &amp; Intercâmbio CSV</h3>
+              <p class="card-subtitle">Formato 100% compatível com <code>CSVHelper.kt</code> do CashFlowDev (delimitador <code>;</code>)</p>
+
+              <div class="settings-action-row">
+                <div>
+                  <h4>Exportar CSV</h4>
+                  <p>Salvar cópia de segurança em formato CSV para Excel ou importar no celular</p>
+                </div>
+                <button class="btn btn-secondary" id="settingsExportCsv">Exportar CSV</button>
+              </div>
+
+              <div class="settings-action-row">
+                <div>
+                  <h4>Importar CSV</h4>
+                  <p>Restaurar ou mesclar transações a partir de um arquivo CSV</p>
+                </div>
+                <div style="display:flex; gap:6px;">
+                  <button class="btn btn-secondary btn-sm" id="settingsImportCsvMerge" title="Adiciona ao banco atual">Mesclar</button>
+                  <button class="btn btn-sm" id="settingsImportCsvReplace" title="Substitui todas as transações atuais">Substituir</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="card">
+              <h3 class="card-title">Banco de Dados SQLite (.db)</h3>
+              <p class="card-subtitle">Leia e edite o arquivo <code>.db</code> exportado pelo app Android</p>
+
+              <div class="settings-action-row">
+                <div>
+                  <h4>Abrir / Restaurar Banco (.db)</h4>
+                  <p>Carrega um backup SQLite completo (versões Room v4, v5 ou v6)</p>
+                </div>
+                <button class="btn btn-primary" id="settingsImportDb">Abrir .db</button>
+              </div>
+
+              <div class="settings-action-row">
+                <div>
+                  <h4>Backup Banco (.db)</h4>
+                  <p>Exporta o arquivo binário SQLite atualizado</p>
+                </div>
+                <button class="btn btn-secondary" id="settingsExportDb">Exportar .db</button>
+              </div>
+
+              <div class="info-banner">
+                <strong>Dica de sincronização com o Android:</strong> ao abrir um <code>.db</code> exportado do celular, este cliente preserva intactas as tabelas internas do Room (<code>room_master_table</code>) para que você possa exportar o <code>.db</code> editado e restaurá-lo de volta no app. Para dados criados do zero no PC, prefira transferir para o celular via <strong>Exportar CSV</strong>.
+              </div>
+            </div>
+
+            <div class="card">
+              <h3 class="card-title">Dados &amp; Informações</h3>
+              <p class="card-subtitle">Gerenciamento local e detalhes do projeto</p>
+
+              <div class="settings-action-row">
+                <div>
+                  <h4>Zerar Dados</h4>
+                  <p>Apagar todas as transações permanentemente do banco atual</p>
+                </div>
+                <button class="btn btn-danger-outline" id="settingsDeleteAll">Apagar Tudo</button>
+              </div>
+
+              <div class="settings-action-row">
+                <div>
+                  <h4>Sobre o Aplicativo</h4>
+                  <p>Fluxo de Caixa do MEI — Cliente Web Local compatível com CashFlowDev v3.0.0</p>
+                </div>
+                <button class="btn btn-sm" id="settingsAbout">Sobre</button>
+              </div>
+
+              <div class="info-banner" style="background:var(--surface-alt); border-color:var(--border); color:var(--text-secondary);">
+                <strong>Privacidade 100% Local:</strong> seus arquivos <code>.db</code> e <code>.csv</code> são processados exclusivamente na memória do seu navegador (WebAssembly + IndexedDB). Nenhum dado financeiro é enviado à internet.
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- Inputs ocultos para abertura de arquivos -->
+  <input type="file" id="hiddenDbInput" accept=".db,.sqlite,.sqlite3,application/x-sqlite3,application/octet-stream,*/*" class="hidden" />
+  <input type="file" id="hiddenCsvInput" accept=".csv,text/csv,text/plain" class="hidden" />
+  <input type="file" id="hiddenAnyFileInput" accept=".db,.sqlite,.sqlite3,.csv,text/csv" class="hidden" />
+
+  <!-- Overlay Drag & Drop -->
+  <div class="drop-overlay hidden" id="dropOverlay">
+    <div class="drop-box">
+      <h2>Solte seu arquivo .db ou .csv aqui</h2>
+      <p>Bancos SQLite (.db) serão abertos automaticamente • Arquivos .csv serão importados</p>
+    </div>
+  </div>
+
+  <!-- ===================== MODAL: ADICIONAR / EDITAR / CLONAR TRANSAÇÃO ===================== -->
+  <div class="modal-backdrop hidden" id="transactionModal">
+    <div class="modal">
+      <div class="modal-header">
+        <h2 id="txModalTitle">Adicionar Transação</h2>
+        <button class="btn btn-icon" id="btnCloseTxModal" title="Fechar (Esc)">✕</button>
+      </div>
+      <form id="txForm">
+        <div class="modal-body">
+          <input type="hidden" id="txId" />
+
+          <div class="form-grid">
+            <div class="form-field full">
+              <label>Tipo de Transação</label>
+              <div class="segmented-group">
+                <div class="seg-option type-income">
+                  <input type="radio" name="txType" id="txTypeIncome" value="income" />
+                  <label for="txTypeIncome">Receita</label>
+                </div>
+                <div class="seg-option type-expense">
+                  <input type="radio" name="txType" id="txTypeExpense" value="expense" checked />
+                  <label for="txTypeExpense">Despesa</label>
+                </div>
+              </div>
+            </div>
+
+            <div class="form-field full">
+              <label for="txPayerPayee" id="lblTxPayerPayee">Recebedor</label>
+              <input type="text" id="txPayerPayee" required placeholder="Ex: Supermercado, Cliente Silva..." />
+            </div>
+
+            <div class="form-field full">
+              <label for="txDescription">Descrição</label>
+              <input type="text" id="txDescription" required placeholder="Ex: Compra mensal, Prestação de serviço..." />
+            </div>
+
+            <div class="form-field">
+              <label for="txIssueDate">Emissão</label>
+              <input type="date" id="txIssueDate" required />
+            </div>
+
+            <div class="form-field">
+              <label for="txPaymentDate" id="lblTxPaymentDate">Vencimento</label>
+              <input type="date" id="txPaymentDate" required />
+            </div>
+
+            <div class="form-field">
+              <label for="txAmount">Valor</label>
+              <input type="text" id="txAmount" inputmode="numeric" autocomplete="off" required placeholder="R$ 0,00" />
+            </div>
+
+            <div class="form-field">
+              <label for="txBankAccount">Conta / Banco</label>
+              <input type="text" id="txBankAccount" list="bankAccountDatalist" placeholder="Carteira" />
+              <datalist id="bankAccountDatalist"></datalist>
+            </div>
+
+            <div class="form-field full" id="txCategorySection">
+              <label>Categoria (50–30–20)</label>
+              <div class="segmented-group three">
+                <div class="seg-option">
+                  <input type="radio" name="txCategory" id="txCatNeeds" value="Necessidades" />
+                  <label for="txCatNeeds">50%<br/>Necessidades</label>
+                </div>
+                <div class="seg-option">
+                  <input type="radio" name="txCategory" id="txCatWants" value="Desejos" />
+                  <label for="txCatWants">30%<br/>Desejos</label>
+                </div>
+                <div class="seg-option">
+                  <input type="radio" name="txCategory" id="txCatInvestments" value="Investimentos" />
+                  <label for="txCatInvestments">20%<br/>Investimentos</label>
+                </div>
+              </div>
+            </div>
+
+            <div class="form-field full" id="txInstallmentSection">
+              <label class="checkbox-label">
+                <input type="checkbox" id="txIsInstallment" />
+                <span>Parcelado</span>
+              </label>
+
+              <div class="installment-row hidden" id="txInstallmentFields">
+                <input type="number" id="txInstallmentCurrent" min="1" placeholder="Atual" />
+                <span class="muted">/</span>
+                <input type="number" id="txInstallmentTotal" min="1" placeholder="Final" />
+                <button type="button" class="btn btn-sm btn-secondary" id="btnOpenInstallmentCalc" title="Calcular valor da parcela a partir do valor total">
+                  Calculadora de Parcela
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary hidden" id="btnCloneFromEdit" style="margin-right:auto;">Clonar Transação</button>
+          <button type="button" class="btn" id="btnCancelTxModal">Cancelar</button>
+          <button type="submit" class="btn btn-primary" id="btnSubmitTxModal">Salvar</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ===================== MODAL: CALCULADORA DE PARCELA ===================== -->
+  <div class="modal-backdrop hidden" id="calcModal">
+    <div class="modal modal-sm">
+      <div class="modal-header">
+        <h2>Calcular Valor da Parcela</h2>
+        <button class="btn btn-icon" id="btnCloseCalcModal">✕</button>
+      </div>
+      <div class="modal-body">
+        <p id="calcModalMessage" style="margin-top:0; font-size:14px; color:var(--text-secondary);"></p>
+        <div class="form-field">
+          <label for="calcTotalInput">Valor Total</label>
+          <input type="text" id="calcTotalInput" inputmode="numeric" autocomplete="off" placeholder="R$ 0,00" />
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn" id="btnCancelCalc">Cancelar</button>
+        <button type="button" class="btn btn-primary" id="btnApplyCalc">Calcular</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================== MODAL: AVISOS / CONFIRMAÇÕES GENÉRICAS ===================== -->
+  <div class="modal-backdrop hidden" id="dialogModal">
+    <div class="modal modal-sm">
+      <div class="modal-header">
+        <h2 id="dialogTitle">Aviso</h2>
+        <button class="btn btn-icon" id="btnCloseDialog">✕</button>
+      </div>
+      <div class="modal-body" id="dialogBody"></div>
+      <div class="modal-footer" id="dialogFooter"></div>
+    </div>
+  </div>
+
+  <!-- Container de Toasts -->
+  <div class="toast-container" id="toastContainer"></div>
+
+  <!-- Bibliotecas locais offline -->
+  <script src="./vendor/sql-wasm.js"></script>
+  <script src="./vendor/chart.umd.min.js"></script>
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>
