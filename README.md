@@ -11,7 +11,7 @@ Funciona **100% offline e localmente** no Windows, sem precisar instalar Node.js
   1. Clicando no botão **Desligar** no canto inferior esquerdo da própria interface web (dentro do card *SQLite Ativo*); ou
   2. Dando um duplo clique em **`Parar CashFlow Web.bat`**.
 
-> **Dica:** suas alterações são salvas automaticamente em disco em `data/cashflow.db` (além do IndexedDB do navegador), então ligar/desligar o servidor ou trocar de navegador não faz você perder os dados. Você também pode importar ou exportar `.db` e `.csv` a qualquer momento.
+> **Persistência automática em disco:** toda alteração é gravada automaticamente em `data/cashflow.db` (com cópia de segurança da versão anterior em `data/cashflow.backup.db` + cópia espelho no IndexedDB do navegador). Assim, ligar/desligar o servidor, trocar de navegador ou limpar o cache não apaga seus dados. Você também pode abrir a pasta `data/` direto pela interface ou exportar `.db` e `.csv` quando quiser.
 
 ## Recursos incluídos
 

@@ -71,11 +71,13 @@ class CashFlowApp {
 
   async start() {
     try {
+      this.db.onPersistChange = () => this.updateDiskSyncUI();
       await this.db.init();
       this.bindEvents();
       this.loadBudgetInput();
       this.refreshAll();
-      this.checkServerHealth();
+      await this.checkServerHealth();
+      this.updateDiskSyncUI();
     } catch (err) {
       console.error(err);
       this.showToast(`Erro ao inicializar banco SQLite: ${err.message}`, 'error');
@@ -270,6 +272,7 @@ class CashFlowApp {
     });
 
     // SQLite & SQL Inspector
+    document.getElementById('sqlOpenFolderBtn').addEventListener('click', () => this.openDataFolder());
     document.getElementById('sqlOpenDbBtn').addEventListener('click', () => this.triggerDbOpen());
     document.getElementById('sqlExportDbBtn').addEventListener('click', () => this.exportDatabase());
     document.getElementById('btnRunSql').addEventListener('click', () => this.runInspectorQuery());
@@ -309,6 +312,7 @@ class CashFlowApp {
     document.getElementById('settingsImportCsvReplace').addEventListener('click', () => this.triggerCsvOpen('replace'));
     document.getElementById('settingsImportDb').addEventListener('click', () => this.triggerDbOpen());
     document.getElementById('settingsExportDb').addEventListener('click', () => this.exportDatabase());
+    document.getElementById('settingsOpenDataFolder').addEventListener('click', () => this.openDataFolder());
     document.getElementById('settingsDeleteAll').addEventListener('click', () => this.confirmDeleteAll());
     document.getElementById('settingsAbout').addEventListener('click', () => this.showAboutModal());
 
@@ -411,6 +415,41 @@ class CashFlowApp {
     document.getElementById('sidebarDbName').textContent = diag.sourceName;
     document.getElementById('sidebarDbMeta').textContent =
       `${count} ${count === 1 ? 'transação' : 'transações'} • v${diag.userVersion} • ${formatBytes(diag.bytesSize)}`;
+    this.updateDiskSyncUI();
+  }
+
+  updateDiskSyncUI() {
+    const el = document.getElementById('sidebarDiskSync');
+    const settingsDesc = document.getElementById('settingsDiskPathDesc');
+    const ds = this.db.diskStatus;
+
+    if (settingsDesc && ds.dbPath) {
+      settingsDesc.innerHTML =
+        `Salvo automaticamente a cada alteração em <code>${escapeHtml(ds.dbPath)}</code> (cópia anterior em <code>cashflow.backup.db</code>).`;
+    }
+
+    if (!el) return;
+    if (ds.lastError) {
+      el.className = 'db-disk-sync warn';
+      el.textContent = `Aviso disco: ${ds.lastError}`;
+      return;
+    }
+    if (ds.enabled && ds.lastSavedAt) {
+      const dt = new Date(ds.lastSavedAt);
+      const timeStr = Number.isNaN(dt.getTime())
+        ? ''
+        : dt.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+      el.className = 'db-disk-sync';
+      el.textContent = timeStr
+        ? `Salvo em data/cashflow.db • ${timeStr} ✓`
+        : 'Salvo em data/cashflow.db ✓';
+    } else if (ds.enabled) {
+      el.className = 'db-disk-sync';
+      el.textContent = 'Pronto para salvar em data/cashflow.db';
+    } else {
+      el.className = 'db-disk-sync warn';
+      el.textContent = 'Salvo apenas no navegador';
+    }
   }
 
   updateBankDatalist() {
@@ -856,6 +895,7 @@ class CashFlowApp {
 
     document.getElementById('sqliteDiagnosticsGrid').innerHTML = `
       <div class="diag-stat"><span>Origem / Arquivo</span><strong>${escapeHtml(diag.sourceName)}</strong></div>
+      <div class="diag-stat"><span>Arquivo em Disco</span><strong>${escapeHtml(this.db.diskStatus.dbPath || 'data/cashflow.db')}</strong></div>
       <div class="diag-stat"><span>Versão do Schema</span><strong>PRAGMA user_version = ${diag.userVersion}${diag.migratedFromVersion ? ` (migrado da v${diag.migratedFromVersion})` : ''}</strong></div>
       <div class="diag-stat"><span>Tamanho do Banco</span><strong>${formatBytes(diag.bytesSize)}</strong></div>
       <div class="diag-stat"><span>Total de Transações</span><strong>${diag.totalTransactions}</strong></div>
@@ -1381,6 +1421,15 @@ class CashFlowApp {
         label.textContent = `Servidor :${data.port || location.port}`;
         btn.disabled = false;
         btn.classList.remove('hidden');
+        if (data.diskPersistence) {
+          this.db.diskStatus.enabled = true;
+          if (data.dbPath) this.db.diskStatus.dbPath = data.dbPath;
+          if (data.backupPath) this.db.diskStatus.backupPath = data.backupPath;
+          if (data.lastModified && !this.db.diskStatus.lastSavedAt) {
+            this.db.diskStatus.lastSavedAt = data.lastModified;
+          }
+          this.updateDiskSyncUI();
+        }
         return;
       }
     } catch {}
@@ -1389,6 +1438,19 @@ class CashFlowApp {
     dot.className = 'server-dot online';
     label.textContent = 'Servidor Local';
     btn.classList.add('hidden');
+  }
+
+  async openDataFolder() {
+    try {
+      const res = await fetch('/api/open-data-folder', { method: 'POST' });
+      if (res.ok) {
+        this.showToast('Pasta data/ aberta no Windows Explorer.', 'success');
+      } else {
+        this.showToast('Não foi possível abrir a pasta no servidor atual.', 'warning');
+      }
+    } catch {
+      this.showToast('Recurso disponível quando o cliente roda pelo server.ps1.', 'warning');
+    }
   }
 
   confirmShutdownServer() {

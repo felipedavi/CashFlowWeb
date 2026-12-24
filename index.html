@@ -48,6 +48,7 @@
         </div>
         <div class="db-source-name" id="sidebarDbName">Carregando...</div>
         <div class="db-source-meta" id="sidebarDbMeta">0 transações</div>
+        <div class="db-disk-sync" id="sidebarDiskSync">Sincronizando com disco...</div>
         <div class="sidebar-quick-actions">
           <button class="btn-sidebar" id="quickOpenDb" title="Abrir arquivo .db do celular">Abrir .db</button>
           <button class="btn-sidebar" id="quickSaveDb" title="Baixar backup SQLite (.db)">Salvar .db</button>
@@ -328,6 +329,7 @@
                 <p class="card-subtitle" style="margin-bottom:0;">Leitura nativa via WebAssembly (sql.js) compatível com backups Room v4, v5 e v6 do CashFlowDev</p>
               </div>
               <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                <button class="btn btn-sm" id="sqlOpenFolderBtn" title="Abrir pasta data/ no Windows Explorer">Abrir Pasta do .db</button>
                 <button class="btn btn-secondary btn-sm" id="sqlOpenDbBtn">Abrir Arquivo .db</button>
                 <button class="btn btn-primary btn-sm" id="sqlExportDbBtn">Exportar .db</button>
               </div>
@@ -391,6 +393,14 @@ LIMIT 100;</textarea>
               </div>
               <button class="btn btn-primary" id="btnSaveBudget">Salvar Orçamento</button>
 
+              <div class="settings-action-row">
+                <div>
+                  <h4>Arquivo Automático em Disco</h4>
+                  <p id="settingsDiskPathDesc">Salvo automaticamente a cada alteração em <code>data/cashflow.db</code> (com cópia anterior em <code>data/cashflow.backup.db</code>)</p>
+                </div>
+                <button class="btn btn-sm" id="settingsOpenDataFolder">Abrir Pasta</button>
+              </div>
+
               <div class="info-banner">
                 Assim como no app Android, se as receitas do mês forem maiores que o orçamento configurado, o cálculo 50–30–20 usa automaticamente o valor das receitas do mês como base.
               </div>
@@ -438,6 +448,14 @@ LIMIT 100;</textarea>
                   <p>Exporta o arquivo binário SQLite atualizado</p>
                 </div>
                 <button class="btn btn-secondary" id="settingsExportDb">Exportar .db</button>
+              </div>
+
+              <div class="settings-action-row">
+                <div>
+                  <h4>Arquivo Automático em Disco</h4>
+                  <p id="settingsDiskPathDesc">Salvo automaticamente a cada alteração em <code>data/cashflow.db</code> (com cópia anterior em <code>data/cashflow.backup.db</code>)</p>
+                </div>
+                <button class="btn btn-sm" id="settingsOpenDataFolder">Abrir Pasta</button>
               </div>
 
               <div class="info-banner">

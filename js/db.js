@@ -115,13 +115,17 @@ async function serverSaveDb(bytes, meta) {
     const headers = { 'Content-Type': 'application/octet-stream' };
     const metaHeader = encodeMetaHeader(meta);
     if (metaHeader) headers['X-CashFlow-Meta'] = metaHeader;
-    await fetch('/api/db', {
+    const res = await fetch('/api/db', {
       method: 'PUT',
       headers,
       body: bytes
     });
+    if (!res.ok) return { ok: false, error: `HTTP ${res.status}` };
+    const info = await res.json();
+    return { ok: true, ...info };
   } catch (err) {
     console.warn('Falha ao salvar banco em disco no servidor local:', err);
+    return { ok: false, error: err.message };
   }
 }
 
@@ -155,6 +159,14 @@ export class CashFlowDatabase {
       migratedFromVersion: null,
       lastSavedAt: null
     };
+    this.diskStatus = {
+      enabled: false,
+      dbPath: 'data/cashflow.db',
+      backupPath: 'data/cashflow.backup.db',
+      lastSavedAt: null,
+      lastError: null
+    };
+    this.onPersistChange = null;
   }
 
   async init() {
@@ -167,13 +179,40 @@ export class CashFlowDatabase {
 
     // 1. Tenta carregar primeiro do disco (data/cashflow.db salvo pelo servidor local)
     const diskData = await serverLoadDb();
+    const savedBytes = await idbGet(IDB_KEY_DB);
+    const savedMeta = await idbGet(IDB_KEY_META);
+
     if (diskData && diskData.bytes.byteLength >= 16) {
       try {
         await this.loadFromBytes(diskData.bytes, diskData.meta?.sourceName || 'cashflow.db', {
           preserveMeta: diskData.meta || null,
           skipPersist: true
         });
-        // Mantém cópia sincronizada também no IndexedDB
+        this.diskStatus.enabled = true;
+        this.diskStatus.lastSavedAt = this.meta.lastSavedAt || new Date().toISOString();
+
+        // Proteção: se o arquivo em disco estiver com 0 transações mas o IndexedDB tiver dados, recupera do IndexedDB
+        if (this.getCount() === 0 && savedBytes && savedBytes.byteLength >= 16) {
+          const prevDb = this.db;
+          try {
+            await this.loadFromBytes(new Uint8Array(savedBytes), savedMeta?.sourceName || 'Banco Local', {
+              preserveMeta: savedMeta,
+              skipPersist: true
+            });
+            if (this.getCount() > 0) {
+              const saved = await serverSaveDb(this.exportBytes(), this.meta);
+              if (saved.ok) {
+                this.diskStatus.enabled = true;
+                this.diskStatus.dbPath = saved.dbPath || this.diskStatus.dbPath;
+                this.diskStatus.lastSavedAt = saved.savedAt || new Date().toISOString();
+              }
+              return;
+            }
+          } catch {
+            this.db = prevDb;
+          }
+        }
+
         await idbSet(IDB_KEY_DB, diskData.bytes);
         await idbSet(IDB_KEY_META, this.meta);
         return;
@@ -183,25 +222,28 @@ export class CashFlowDatabase {
     }
 
     // 2. Fallback / migração automática: restaura do IndexedDB do navegador e sincroniza com o disco
-    const savedBytes = await idbGet(IDB_KEY_DB);
-    const savedMeta = await idbGet(IDB_KEY_META);
-
     if (savedBytes && savedBytes.byteLength >= 16) {
       try {
         await this.loadFromBytes(new Uint8Array(savedBytes), savedMeta?.sourceName || 'Banco Local', {
           preserveMeta: savedMeta,
           skipPersist: true
         });
-        // Migra automaticamente o banco salvo no navegador para data/cashflow.db em disco
-        await serverSaveDb(this.exportBytes(), this.meta);
+        const saved = await serverSaveDb(this.exportBytes(), this.meta);
+        if (saved.ok) {
+          this.diskStatus.enabled = true;
+          this.diskStatus.dbPath = saved.dbPath || this.diskStatus.dbPath;
+          this.diskStatus.lastSavedAt = saved.savedAt || new Date().toISOString();
+        }
         return;
       } catch (err) {
         console.warn('Não foi possível restaurar banco do IndexedDB, criando novo:', err);
       }
     }
 
+    // 3. Novo banco vazio (só grava em disco na primeira alteração ou importação)
     this.createEmptyDatabase('Banco Local (Novo)');
-    await this.persist();
+    await idbSet(IDB_KEY_DB, this.exportBytes());
+    await idbSet(IDB_KEY_META, this.meta);
   }
 
   createEmptyDatabase(sourceName = 'Banco Local (Novo)') {
@@ -318,11 +360,25 @@ export class CashFlowDatabase {
   async persist() {
     this.meta.lastSavedAt = new Date().toISOString();
     const bytes = this.exportBytes();
-    await Promise.all([
+    const [, , diskRes] = await Promise.all([
       idbSet(IDB_KEY_DB, bytes),
       idbSet(IDB_KEY_META, this.meta),
       serverSaveDb(bytes, this.meta)
     ]);
+
+    if (diskRes && diskRes.ok) {
+      this.diskStatus.enabled = true;
+      this.diskStatus.dbPath = diskRes.dbPath || this.diskStatus.dbPath;
+      this.diskStatus.backupPath = diskRes.backupPath || this.diskStatus.backupPath;
+      this.diskStatus.lastSavedAt = diskRes.savedAt || this.meta.lastSavedAt;
+      this.diskStatus.lastError = null;
+    } else if (diskRes) {
+      this.diskStatus.lastError = diskRes.error || 'Erro ao gravar em disco';
+    }
+
+    if (typeof this.onPersistChange === 'function') {
+      this.onPersistChange(this.diskStatus);
+    }
   }
 
   // Helpers internos de consulta

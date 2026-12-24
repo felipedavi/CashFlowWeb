@@ -10,6 +10,7 @@ $root = [System.IO.Path]::GetFullPath($PSScriptRoot)
 $stateFile = Join-Path $root ".server.state.json"
 $dataDir = Join-Path $root "data"
 $dbFile = Join-Path $dataDir "cashflow.db"
+$backupDbFile = Join-Path $dataDir "cashflow.backup.db"
 $metaFile = Join-Path $dataDir "meta.json"
 
 function Get-ServerState {
@@ -265,11 +266,39 @@ try {
 
             # 1. Health check
             if ($rawPath -eq "/api/health") {
-                $payload = (@{ status = "online"; port = $boundPort; pid = $PID; diskPersistence = $true } | ConvertTo-Json -Compress)
+                $dbExists = Test-Path -LiteralPath $dbFile -PathType Leaf
+                $backupExists = Test-Path -LiteralPath $backupDbFile -PathType Leaf
+                $lastWrite = if ($dbExists) { (Get-Item -LiteralPath $dbFile).LastWriteTime.ToString("o") } else { $null }
+                $payload = (@{
+                    status          = "online"
+                    port            = $boundPort
+                    pid             = $PID
+                    diskPersistence = $true
+                    dbPath          = $dbFile
+                    backupPath      = $backupDbFile
+                    dbExists        = $dbExists
+                    backupExists    = $backupExists
+                    lastModified    = $lastWrite
+                } | ConvertTo-Json -Compress)
                 $bytes = [System.Text.Encoding]::UTF8.GetBytes($payload)
                 $res.StatusCode = 200
                 $res.ContentType = "application/json; charset=utf-8"
                 $res.Headers.Add("Cache-Control", "no-store")
+                $res.ContentLength64 = $bytes.Length
+                $res.OutputStream.Write($bytes, 0, $bytes.Length)
+                continue
+            }
+
+            # 1b. Abrir pasta data/ no Windows Explorer
+            if ($rawPath -eq "/api/open-data-folder" -and $req.HttpMethod -eq "POST") {
+                if (-not (Test-Path -LiteralPath $dataDir)) {
+                    New-Item -ItemType Directory -Force -Path $dataDir | Out-Null
+                }
+                Start-Process -FilePath "explorer.exe" -ArgumentList "`"$dataDir`""
+                $payload = (@{ status = "opened"; path = $dataDir } | ConvertTo-Json -Compress)
+                $bytes = [System.Text.Encoding]::UTF8.GetBytes($payload)
+                $res.StatusCode = 200
+                $res.ContentType = "application/json; charset=utf-8"
                 $res.ContentLength64 = $bytes.Length
                 $res.OutputStream.Write($bytes, 0, $bytes.Length)
                 continue
@@ -322,6 +351,16 @@ try {
                     continue
                 }
 
+                # Mantem copia anterior de seguranca antes de sobrescrever
+                if (Test-Path -LiteralPath $dbFile -PathType Leaf) {
+                    try {
+                        $prevLen = (Get-Item -LiteralPath $dbFile).Length
+                        if ($prevLen -ge 16) {
+                            Copy-Item -LiteralPath $dbFile -Destination $backupDbFile -Force
+                        }
+                    } catch {}
+                }
+
                 # Escrita atomica via arquivo temporario para evitar corrupcao
                 $tmpDb = Join-Path $dataDir "cashflow.db.tmp"
                 [System.IO.File]::WriteAllBytes($tmpDb, $bytes)
@@ -335,7 +374,14 @@ try {
                     } catch {}
                 }
 
-                $payload = (@{ status = "saved"; bytes = $bytes.Length } | ConvertTo-Json -Compress)
+                $savedAt = (Get-Date).ToString("o")
+                $payload = (@{
+                    status     = "saved"
+                    bytes      = $bytes.Length
+                    dbPath     = $dbFile
+                    backupPath = $backupDbFile
+                    savedAt    = $savedAt
+                } | ConvertTo-Json -Compress)
                 $outBytes = [System.Text.Encoding]::UTF8.GetBytes($payload)
                 $res.StatusCode = 200
                 $res.ContentType = "application/json; charset=utf-8"
@@ -365,7 +411,7 @@ try {
 
                 $res.StatusCode = 200
                 $res.ContentType = $contentType
-                $res.Headers.Add("Cache-Control", "no-cache")
+                $res.Headers.Add("Cache-Control", "no-store")
                 $res.ContentLength64 = $bytes.Length
                 $res.OutputStream.Write($bytes, 0, $bytes.Length)
             } else {
